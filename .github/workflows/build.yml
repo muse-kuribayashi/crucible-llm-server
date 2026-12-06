@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +45,15 @@ jobs:
             DEVELOPMENT_TEAM="" \
             -derivedDataPath build
 
+      - name: Ad-hoc sign with entitlements
+        run: |
+          APP_PATH=$(find build -name "*.app" -type d | head -1)
+          echo "Signing app at: $APP_PATH"
+          codesign --force --deep --sign - \
+            --entitlements llama.swiftui/llama.swiftui.entitlements \
+            "$APP_PATH"
+          codesign -d --entitlements - "$APP_PATH" || true
+
       - name: Package IPA
         run: |
           APP_PATH=$(find build -name "*.app" -type d | head -1)
@@ -56,3 +67,12 @@ jobs:
         with:
           name: CrucibleLLM
           path: CrucibleLLM.ipa
+
+      - name: Publish release with IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" CrucibleLLM.ipa \
+            --title "CrucibleLLM $TAG" \
+            --notes "Automated build: llama.cpp 4066b9d406, n_ctx 8192 / n_len 4096, increased-memory-limit entitlement (ad-hoc signed). Unsigned IPA for sideloading (AltStore/SideStore)."
